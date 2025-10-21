@@ -70,3 +70,45 @@ python3 -m appiepy /producten/product/wi193679/lay-s-paprika
 ```
 
 This logs a JSON representation of the product, similar to the logged output above.
+
+## Schema.org Data Extraction
+
+AppiePy also provides functionality to extract schema.org structured data from AH product pages:
+
+```python
+from appiepy import get_schema_org_data
+import json
+
+# Extract schema.org data from a product page
+schema_data = get_schema_org_data('/producten/product/wi51768/ah-boerenkool')
+
+# schema_data is a list of dictionaries containing JSON-LD structured data
+for schema in schema_data:
+    print(f"Type: {schema.get('@type')}")
+    print(json.dumps(schema, indent=2))
+```
+
+### Anti-bot Protection Notice
+
+**Important**: ah.nl implements bot protection that may block automated requests with 403 Forbidden errors. If you encounter this issue, consider these alternatives:
+
+1. **Use Selenium or Playwright** for browser automation
+2. **Pass custom session with cookies** from a real browser session
+3. **Implement request delays** and rotate user agents
+
+See `examples/schema_org_example.py` for detailed examples including how to use Selenium to bypass bot protection.
+
+### Advanced Usage with Custom Session
+
+```python
+import requests
+from appiepy import get_schema_org_data
+
+# Create a custom session with your own headers/cookies
+session = requests.Session()
+session.headers.update({'User-Agent': 'Your-User-Agent'})
+# Add cookies if needed: session.cookies.set('name', 'value', domain='ah.nl')
+
+# Use the custom session
+schema_data = get_schema_org_data('/producten/product/wi51768/ah-boerenkool', session=session)
+```

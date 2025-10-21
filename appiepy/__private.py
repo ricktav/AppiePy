@@ -1,6 +1,8 @@
 import requests as requests
 from urllib.parse import urlparse as urlparse
 from xml.etree import ElementTree as ElementTree
+import re
+import json
 
 def _get_request_url(product_url):
     path = urlparse(product_url).path
@@ -40,6 +42,98 @@ def _parse_allergy(string):
 
 def _parse_ingredients(string):
     return _split(string.replace('Ingrediënten: ', ''))
+
+def get_schema_org_data(product_url, session=None):
+    """
+    Fetch a product page from ah.nl and extract schema.org structured data.
+
+    This function performs a GET request to retrieve the full HTML page and extracts
+    schema.org JSON-LD structured data from <script type="application/ld+json"> tags.
+
+    Args:
+        product_url (str): The URL or path of the AH product page
+                          (e.g., '/producten/product/wi51768/ah-boerenkool' or full URL)
+        session (requests.Session, optional): A requests Session object with custom
+                          configuration (headers, cookies, etc.). If None, a new session
+                          with default browser-like headers will be created.
+
+    Returns:
+        list: A list of dictionaries containing the parsed schema.org JSON-LD data.
+              Returns an empty list if no schema.org data is found.
+
+    Raises:
+        ProductNotFoundException: If the product page cannot be fetched (HTTP status != 200)
+                                 This may occur due to:
+                                 - Invalid product URL
+                                 - Product no longer available
+                                 - Anti-bot protection (403 Forbidden)
+        requests.RequestException: If there's a network error
+
+    Note:
+        **Anti-bot Protection**: ah.nl implements bot protection that may block requests.
+        If you encounter 403 errors, consider:
+        - Using a headless browser (Selenium, Playwright, Puppeteer)
+        - Adding proper cookies from a real browser session
+        - Using a proxy service
+        - Implementing request delays and rotating user agents
+
+    Example:
+        >>> from appiepy import get_schema_org_data
+        >>> data = get_schema_org_data('/producten/product/wi51768/ah-boerenkool')
+        >>> for schema in data:
+        ...     print(schema.get('@type'))
+    """
+    # Normalize URL
+    if not product_url.startswith('http'):
+        product_url = 'https://www.ah.nl' + product_url
+
+    # Use provided session or create a new one with browser-like headers
+    if session is None:
+        # Set headers to mimic a real browser request
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8',
+            'Accept-Language': 'nl-NL,nl;q=0.9,en-US;q=0.8,en;q=0.7',
+            'Accept-Encoding': 'gzip, deflate, br',
+            'Connection': 'keep-alive',
+            'Cache-Control': 'max-age=0',
+            'Upgrade-Insecure-Requests': '1',
+            'Sec-Fetch-Dest': 'document',
+            'Sec-Fetch-Mode': 'navigate',
+            'Sec-Fetch-Site': 'none',
+            'Sec-Fetch-User': '?1',
+            'sec-ch-ua': '"Not_A Brand";v="8", "Chromium";v="120", "Google Chrome";v="120"',
+            'sec-ch-ua-mobile': '?0',
+            'sec-ch-ua-platform': '"Windows"'
+        }
+
+        session = requests.Session()
+        session.headers.update(headers)
+
+    # Fetch the product page
+    response = session.get(product_url, timeout=10, allow_redirects=True)
+
+    if not response.ok:
+        raise ProductNotFoundException(product_url)
+
+    html_content = response.text
+
+    # Extract all JSON-LD script tags
+    # Pattern matches: <script type="application/ld+json">...</script>
+    pattern = r'<script\s+type=["\']application/ld\+json["\']\s*>(.*?)</script>'
+    matches = re.findall(pattern, html_content, re.DOTALL | re.IGNORECASE)
+
+    schema_data = []
+    for match in matches:
+        try:
+            # Parse the JSON content
+            data = json.loads(match.strip())
+            schema_data.append(data)
+        except json.JSONDecodeError:
+            # Skip invalid JSON
+            continue
+
+    return schema_data
 
 class Product():
     def __init__(self, url):
